@@ -1,36 +1,96 @@
 <!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>悟空归梦 · 花果山</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#050c11;color:#ffedc4;overflow:hidden;font:16px "Microsoft YaHei",sans-serif}canvas,main{position:fixed;inset:0;width:100%;height:100%;outline:none}
-main{display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse at center,#02091151 20%,#020911ed 92%),linear-gradient(#04101b1a,#05101c99),url(sky.jpg?v=1f50982ad8d4f8) center 44.82%/max(100vw,150vh) auto}section{width:min(78vw,580px);text-shadow:0 3px 13px #000}h1{font:bold clamp(58px,7vw,108px) KaiTi,serif;margin:.35em 0;letter-spacing:.12em;text-indent:.12em}small{font-size:16px;letter-spacing:.46em}p{margin:24px auto;line-height:1.7}progress{height:5px;width:75%;border:none;appearance:none}progress::-webkit-progress-bar{background:#fff2}progress::-webkit-progress-value{background:#ffdc8a}button{background:#ffda83;color:#331b0a;border:1px solid #ffe7b0;padding:14px 52px;font:bold 19px KaiTi,serif;cursor:pointer}footer{position:absolute;bottom:6vh;color:#e7e1d1;text-shadow:0 1px 6px black} [hidden]{display:none}
+*{box-sizing:border-box}
+body{margin:0;background:#080405;color:#ffdc90;overflow:hidden;font-family:KaiTi,serif}
+canvas,main{position:fixed;inset:0;width:100%;height:100%;outline:none}
+main{display:grid;place-items:center;background:#080405}
+section{position:relative;width:min(100vw,177.77778vh);aspect-ratio:16/9;background:url(cover.png?v=e18e9af5797209) center/100% 100% no-repeat;container-type:inline-size;text-align:center}
+.status{position:absolute;left:79.25%;top:60.2%;width:20%;transform:translate(-50%,-50%);text-shadow:0 2px 5px #170505}
+p{margin:0;font:bold 1.65cqw KaiTi,serif}
+progress{display:block;margin:.5cqw auto 0;height:.35cqw;width:85%;border:0;background:#fff2;appearance:none;accent-color:gold}
+progress::-webkit-progress-bar{background:#fff2}progress::-webkit-progress-value{background:linear-gradient(90deg,#da4115,#ffde8c)}
+button{border:none;background:none;color:#ffde96;font:bold 3.2cqw KaiTi,serif;cursor:pointer}
+.status:has(button:not([hidden])) p{position:absolute;top:7cqw;width:150%;left:-25%;background:#1a0808ee;padding:.6em;font:1.2cqw sans-serif}
+[hidden]{display:none}
 </style>
 <canvas id="canvas" tabindex="0" oncontextmenu="return false"></canvas>
-<main id="cover"><section><small>西游外传　卷一</small><h1>悟空归梦</h1><progress id="bar" max="100" value="0"></progress><p id="msg">准备进入花果山</p><button hidden id="again" onclick="location.reload()">重新加载</button></section><footer>电脑网页版　·　WASD 移动　 鼠标转向　 左键连击　 空格跳跃</footer></main>
-<script src="chunks.js?v=1f50982ad8d4f8"></script><script src="godot.js"></script><script>
+<main id="cover"><section><div class="status"><p id="msg" role="status">正在准备</p><progress id="bar" max="100" value="0"></progress><button hidden id="again" onclick="location.reload()">重新加载</button></div></section></main>
+<script src="chunks.js?v=e18e9af5797209"></script><script src="godot.js"></script><script>
+const [cover,msg,bar,again]=['cover','msg','bar','again'].map(id=>document.getElementById(id))
 const nativeFetch=window.fetch.bind(window),canvasEl=document.getElementById('canvas')
-let received=0,total=Object.values(files).flatMap(v=>v[1]).reduce((s,a)=>s+a[1],0),failed=false
+let received=0,total=typeof files==='undefined'?0:Object.values(files).flatMap(v=>v[1]).reduce((s,a)=>s+a[1],0),failed=false
 function fail(e){failed=true;msg.textContent=String(e);again.hidden=false;bar.hidden=true;cover.hidden=false}
 window.showMode=m=>{document.body.dataset.mode=m;cover.hidden=true;canvasEl.focus()}
+const cache=Promise.resolve().then(()=>caches.open('wukong-play-v1')).catch(()=>null)
+const parts=new Map()
+function progress(file,n){
+ parts.set(file,n)
+ bar.value=100*(received+[...parts.values()].reduce((a,b)=>a+b,0))/total
+ if(!failed)msg.textContent=received===total?'正在进入…':(bar.value*total/1e8).toFixed(1)+' / '+Math.ceil(total/1e6)+' MB'
+}
 async function chunk([file,bytes]){
- for(let i=0;i<3;i++)try{
- let r=await nativeFetch(file,{signal:AbortSignal.timeout(90000)})
- if(!r.ok)throw Error(r.status)
- let a=await r.arrayBuffer()
- if(a.byteLength!==bytes)throw Error('size')
- let data=await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
- received+=bytes;bar.value=100*received/total
- if(!failed)msg.textContent=received>=total?'正在唤醒花果山…':'加载花果山　'+(received/1e6).toFixed(1)+' / '+Math.ceil(total/1e6)+' MB'
- return new Uint8Array(data)
- }catch(e){if(i==2)throw Error('资源下载中断，请检查网络后重试。');await new Promise(ok=>setTimeout(ok,900))}
+ const store=await cache
+ async function decode(buf){
+  if(buf.byteLength!==bytes)throw Error('size')
+  if(window.crypto?.subtle){
+   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',buf))
+   if(Array.from(hash.slice(0,7),v=>v.toString(16).padStart(2,'0')).join('')!==file.slice(2,16))throw Error('hash')
+  }
+  const data=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  received+=bytes
+  progress(file,0)
+  return new Uint8Array(data)
+ }
+ if(store)try{
+  const hit=await store.match(file)
+  if(hit)return await decode(await hit.arrayBuffer())
+ }catch{await store.delete(file).catch(()=>{})}
+ let at=0
+ const buf=new Uint8Array(bytes)
+ for(let i=0;i<5;i++){
+  const controller=new AbortController()
+  let timer
+  function watch(){clearTimeout(timer);timer=setTimeout(()=>controller.abort(),20000)}
+  try{
+   watch()
+   const r=await nativeFetch(file,{signal:controller.signal,cache:i?'reload':'default',headers:at?{Range:'bytes='+at+'-'}:{}})
+   if(r.status===200)at=0
+   else if(r.status!==206||!r.headers.get('content-range')?.startsWith('bytes '+at+'-')){at=0;throw Error('range')}
+   const reader=r.body.getReader()
+   for(;;){
+    const part=await reader.read()
+    if(part.done)break
+    watch()
+    buf.set(part.value,at)
+    at+=part.value.length
+    progress(file,at)
+   }
+   clearTimeout(timer)
+   if(at!==bytes)throw Error('incomplete')
+   at=0
+   const data=await decode(buf.buffer)
+   if(store)await store.put(file,new Response(buf)).catch(()=>{})
+   return data
+  }catch(e){
+   clearTimeout(timer)
+   controller.abort()
+   if(at>=bytes)at=0
+   if(i===4)throw Error('网络中断，请重新加载。已缓存的部分会自动复用。')
+   await new Promise(ok=>setTimeout(ok,600*(i+1)))
+  }
+ }
 }
 window.fetch=async (url,opts)=>{
  if(!Object.hasOwn(files,url))return nativeFetch(url,opts)
  const [size,list]=files[url],data=new Uint8Array(size)
  let at=0
  async function worker(){while(at<list.length){let i=at++;data.set(await chunk(list[i]),i*4000000)}}
- await Promise.all(Array.from({length:4},worker))
+ await Promise.all(Array.from({length:url.endsWith("wasm")?2:4},worker))
  return new Response(data,{headers:{'Content-Type':url.endsWith('wasm')?'application/wasm':'application/octet-stream','Content-Length':String(size)}})
 }
 window.onunhandledrejection=e=>{if(!cover.hidden)fail(e.reason)}
-if(!window.WebAssembly||!window.DecompressionStream||!document.createElement('canvas').getContext('webgl2'))fail('请使用开启硬件加速的新版电脑 Chrome 或 Edge 浏览器。')
-else new Engine({executable:'godot',mainPack:'game.pck',canvas:canvasEl,canvasResizePolicy:2,ensureCrossOriginIsolationHeaders:false,threads:false,onPrintError:console.error,onExit:()=>fail('已退出花果山')}).startGame().catch(fail)
+if(!total||typeof Engine==='undefined')fail('启动文件下载失败，请重新加载。')
+else if(!window.WebAssembly||!window.DecompressionStream||!document.createElement('canvas').getContext('webgl2'))fail('请使用开启硬件加速的新版电脑 Chrome 或 Edge 浏览器。')
+else new Engine({executable:'godot',mainPack:'game.pck',canvas:canvasEl,canvasResizePolicy:2,ensureCrossOriginIsolationHeaders:false,threads:false,onPrintError:console.error,onExit:()=>fail('游戏已退出')}).startGame().catch(fail)
 </script></html>
+
