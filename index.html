@@ -4,7 +4,7 @@
 body{margin:0;background:#080405;color:#ffdc90;overflow:hidden;font-family:KaiTi,serif}
 canvas,main{position:fixed;inset:0;width:100%;height:100%;outline:none}
 main{display:grid;place-items:center;background:#080405}
-section{position:relative;width:min(100vw,177.77778vh);aspect-ratio:16/9;background:url(cover.png?v=269ac6e456be74) center/100% 100% no-repeat;container-type:inline-size;text-align:center}
+section{position:relative;width:min(100vw,177.77778vh);aspect-ratio:16/9;background:url(cover.png?v=9be974f9e38e23) center/100% 100% no-repeat;container-type:inline-size;text-align:center}
 .status{position:absolute;left:79.25%;top:60.2%;width:20%;transform:translate(-50%,-50%);text-shadow:0 2px 5px #170505}
 p{margin:0;font:bold 1.65cqw KaiTi,serif}
 progress{display:block;margin:.5cqw auto 0;height:.35cqw;width:85%;border:0;background:#fff2;appearance:none;accent-color:gold}
@@ -15,15 +15,26 @@ button{border:none;background:none;color:#ffde96;font:bold 3.2cqw KaiTi,serif;cu
 </style>
 <canvas id="canvas" tabindex="0" oncontextmenu="return false"></canvas>
 <main id="cover"><section><div class="status"><p id="msg" role="status">正在准备</p><progress id="bar" max="100" value="0"></progress><button hidden id="again" onclick="location.reload()">重新加载</button></div></section></main>
-<script src="chunks.js?v=269ac6e456be74"></script><script src="godot.js"></script><script>
+<script src="chunks.js?v=9be974f9e38e23"></script><script src="godot.js"></script><script>
 const [cover,msg,bar,again]=['cover','msg','bar','again'].map(id=>document.getElementById(id))
 const nativeFetch=window.fetch.bind(window),canvasEl=document.getElementById('canvas')
-let received=0,total=typeof files==='undefined'?0:Object.values(files).flatMap(v=>v[1]).reduce((s,a)=>s+a[1],0),failed=false
+let received=0,total=typeof files==='undefined'?0:[files["godot.wasm"],files["game.pck"]].flatMap(v=>v[1]).reduce((s,a)=>s+a[1],0),failed=false
 function fail(e){failed=true;msg.textContent=String(e);again.hidden=false;bar.hidden=true;cover.hidden=false}
 window.showMode=m=>{document.body.dataset.mode=m;cover.hidden=true;canvasEl.focus()}
 const cache=Promise.resolve().then(()=>caches.open('wukong-play-v1')).catch(()=>null)
-const parts=new Map()
+const parts=new Map(),areaParts=new Map()
+let areaTotal=0,engine
+window.loadArea=name=>{
+ window.areaStatus=0
+ areaParts.clear()
+ areaTotal=files[name][1].reduce((sum,[file,n])=>{areaParts.set(file,0);return sum+n},0)
+ fetch(name).then(r=>r.arrayBuffer()).then(buf=>{
+  engine.copyToFS('/'+name,new Uint8Array(buf))
+  window.areaStatus=100
+ }).catch(e=>{console.error(e);window.areaStatus=-1})
+}
 function progress(file,n){
+ if(areaParts.has(file)){areaParts.set(file,n);window.areaStatus=Math.min(99,Math.floor(100*[...areaParts.values()].reduce((a,b)=>a+b,0)/areaTotal));return}
  parts.set(file,n)
  bar.value=100*(received+[...parts.values()].reduce((a,b)=>a+b,0))/total
  if(!failed)msg.textContent=received===total?'正在进入…':(bar.value*total/1e8).toFixed(1)+' / '+Math.ceil(total/1e6)+' MB'
@@ -37,8 +48,8 @@ async function chunk([file,bytes]){
    if(Array.from(hash.slice(0,7),v=>v.toString(16).padStart(2,'0')).join('')!==file.slice(2,16))throw Error('hash')
   }
   const data=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-  received+=bytes
-  progress(file,0)
+  if(areaParts.has(file))progress(file,bytes)
+  else {received+=bytes;progress(file,0)}
   return new Uint8Array(data)
  }
  if(store)try{
@@ -91,6 +102,6 @@ window.fetch=async (url,opts)=>{
 window.onunhandledrejection=e=>{if(!cover.hidden)fail(e.reason)}
 if(!total||typeof Engine==='undefined')fail('启动文件下载失败，请重新加载。')
 else if(!window.WebAssembly||!window.DecompressionStream||!document.createElement('canvas').getContext('webgl2'))fail('请使用开启硬件加速的新版电脑 Chrome 或 Edge 浏览器。')
-else new Engine({executable:'godot',mainPack:'game.pck',canvas:canvasEl,canvasResizePolicy:2,ensureCrossOriginIsolationHeaders:false,threads:false,onPrintError:console.error,onExit:()=>fail('游戏已退出')}).startGame().catch(fail)
+else {engine=new Engine({executable:'godot',mainPack:'game.pck',canvas:canvasEl,canvasResizePolicy:2,ensureCrossOriginIsolationHeaders:false,threads:false,onPrintError:console.error,onExit:()=>fail('游戏已退出')});engine.startGame().catch(fail)}
 </script></html>
 
